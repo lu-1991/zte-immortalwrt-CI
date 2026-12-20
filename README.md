@@ -64,6 +64,22 @@ patches/                      # 按上游相对路径放置的补丁
 换上游后若新源码改了 target 名或 profile 名，工作流会在编译前直接报错并列出新源码里可用的 profile；
 按提示更新 `config/devices.json` 即可，不需要碰 `build.yml`。
 
+## 默认主题与默认配置
+
+所有机型、所有插件档位（`none` / `common` / `all`）都会带以下默认值：
+
+| 项目 | 实现 |
+|------|------|
+| 默认主题 | [Carbon](https://github.com/mrjoechen/luci-theme-carbon)，由 `diy-part1.sh` 注入 luci feed，`diy-part2.sh` 写 uci-defaults 设为默认并做失效回退 |
+| 默认语言 | 简体中文 `zh_cn`（`CONFIG_LUCI_LANG_zh_Hans=y` + `98-luci-lang-cn`），翻译包装好后自动切换，不覆盖手选 |
+| 默认应用 | ttyd 网页终端、samba4 文件共享（均在 `configs/common.config` 始终层） |
+| CPU 温度 | Carbon 主题自带温度仪表盘，读内核 thermal zone（wen 上游已带 `zx279132_thermal.c`）；无需 rtl9617c 专用挂件包 |
+| 时区 / 主机名 | `Asia/Shanghai` / `CST-8`，主机名 `PonWrt-<机型>` |
+
+档位差异：`lumen`（文件夹同步）放在 **common 档**（`configs/plugins-common.config`），其源码同样由 `diy-part1.sh` 注入 luci feed；`none` 档不带 lumen。ttyd 附带 libwebsockets 5.1 启动退出的修复补丁（`scripts/ttyd/`），仅在 feed 中 ttyd 版本精确为 1.7.7-r1 时应用。
+
+> 主题与 lumen 必须进 luci feed 并建 `package/feeds/luci/<pkg>` 符号链接才会被 apk 索引收录——放 `package/custom/` 会编译但不进固件。
+
 ## 加包 / 补丁 / 覆盖文件
 
 - 所有机型都加包 → `configs/common.config`
