@@ -1,0 +1,51 @@
+[
+  {
+    "key": "f7610u",
+    "profile": "zte_f7610u",
+    "name": "ZTE F7610U / F4610U (ZX279131)",
+    "target": "zx279131",
+    "subtarget": "generic"
+  },
+  {
+    "key": "f7610m0",
+    "profile": "zte_f7610m0",
+    "name": "ZTE F7610M0 (ZX279131)",
+    "target": "zx279131",
+    "subtarget": "generic"
+  },
+  {
+    "key": "g7615-cmcc",
+    "profile": "zte_g7615-cmcc",
+    "name": "ZTE ZXHN G7615 CMCC (ZX279132)",
+    "target": "zx279132",
+    "subtarget": "generic"
+  },
+  {
+    "key": "g7615-ct",
+    "profile": "zte_g7615-ct",
+    "name": "ZTE ZXHN G7615 CT (ZX279132)",
+    "target": "zx279132",
+    "subtarget": "generic"
+  },
+  {
+    "key": "hx5-fm1pro",
+    "profile": "zte_hx5-fm1pro",
+    "name": "ZTE HX5-FM1Pro (ZX279132)",
+    "target": "zx279132",
+    "subtarget": "generic"
+  },
+  {
+    "key": "g7611v2",
+    "profile": "zte_g7611v2",
+    "name": "ZTE ZXHN G7611V2 (ZX279133)",
+    "target": "zx279133",
+    "subtarget": "generic"
+  },
+  {
+    "key": "g7615av5",
+    "profile": "zte_g7615av5",
+    "name": "ZTE ZXHN G7615AV5 (ZX279133)",
+    "target": "zx279133",
+    "subtarget": "generic"
+  }
+]
