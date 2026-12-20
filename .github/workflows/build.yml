@@ -1,0 +1,563 @@
+name: Build PonWrt (ZX279131/132/133)
+
+# 云编译仓库：只保存配置、补丁与工作流；上游源码在编译时从云端拉取。
+# 上游地址/分支支持三种改法（优先级从高到低）：
+#   1. Run workflow 时填写 upstream_repo / upstream_ref
+#   2. 仓库 Variables：UPSTREAM_REPO / UPSTREAM_REF
+#   3. 文件 config/upstream.env
+# 机型清单在 config/devices.json，增删机型不用改本文件。
+
+env:
+  BUILD_ROOT: /workdir
+  CACHE_ROOT: /workdir/openwrt
+  TZ: Asia/Shanghai
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  IGNORE_CACHE: ${{ inputs.ignore_cache || 'false' }}
+  UPLOAD_RELEASE: ${{ inputs.upload_release || 'true' }}
+  PRUNE_RELEASE: ${{ inputs.prune_release || 'true' }}
+  BUILD_SCOPE: ${{ inputs.scope || 'firmware' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      upstream_repo:
+        description: "上游源码 owner/repo（留空=仓库变量或 config/upstream.env）"
+        required: false
+        type: string
+        default: ""
+      upstream_ref:
+        description: "上游分支/标签（留空=仓库变量或 master）"
+        required: false
+        type: string
+        default: ""
+      devices:
+        description: "机型 profile，逗号分隔；留空=全部（见 config/devices.json）"
+        required: false
+        type: string
+        default: ""
+      plugins:
+        description: "插件档位：none=基础 / common=常用 / all=全部"
+        required: false
+        default: none
+        type: choice
+        options:
+          - none
+          - common
+          - all
+      scope:
+        description: "构建范围：firmware=固件 / toolchain-only=仅预热缓存"
+        required: true
+        default: firmware
+        type: choice
+        options:
+          - firmware
+          - toolchain-only
+      ignore_cache:
+        description: "忽略缓存强制重编"
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
+      upload_release:
+        description: "固件发布到 Release"
+        required: false
+        default: "true"
+        type: choice
+        options:
+          - "true"
+          - "false"
+      prune_release:
+        description: "上传前清理 Release 中的旧固件（保留本次产物）"
+        required: false
+        default: "true"
+        type: choice
+        options:
+          - "true"
+          - "false"
+  schedule:
+    - cron: "0 18 * * 0"
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: ponwrt-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Resolve device matrix
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.set.outputs.matrix }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Resolve matrix from config/devices.json
+        id: set
+        env:
+          DEVICES: ${{ inputs.devices }}
+        run: |
+          set -euo pipefail
+          FILE=config/devices.json
+          [ -f "$FILE" ] || { echo "::error::缺少 $FILE"; exit 1; }
+          REQ=$(printf '%s' "${DEVICES:-}" | tr -d ' ')
+
+          UNKNOWN=$(jq -r --arg d "$REQ" \
+            '($d | split(",")[]) as $x | select(all(.[]; .profile != $x) and $x != "")' "$FILE" || true)
+          if [ -n "$UNKNOWN" ]; then
+            echo "::error::未知机型 profile: $UNKNOWN —— 请在 config/devices.json 中确认"
+            exit 1
+          fi
+
+          if [ -z "$REQ" ]; then
+            MATRIX=$(jq -c '{include: .}' "$FILE")
+            echo "未指定机型，编译 config/devices.json 中全部机型"
+          else
+            MATRIX=$(jq -c --arg d "$REQ" \
+              '{include: [.[] | select(.profile as $p | ($d | split(",") | index($p) != null))]}' "$FILE")
+            echo "指定机型: $REQ"
+          fi
+
+          if [ "$(printf '%s' "$MATRIX" | jq -r '.include | length')" -eq 0 ]; then
+            echo "::error::机型列表为空"
+            exit 1
+          fi
+          echo "matrix=${MATRIX}" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ matrix.name }}
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Resolve upstream source and ref
+        env:
+          INPUT_REPO: ${{ inputs.upstream_repo }}
+          INPUT_REF: ${{ inputs.upstream_ref }}
+          VAR_REPO: ${{ vars.UPSTREAM_REPO }}
+          VAR_REF: ${{ vars.UPSTREAM_REF }}
+        run: |
+          set -euo pipefail
+          REPO="${INPUT_REPO:-${VAR_REPO:-}}"
+          REF="${INPUT_REF:-${VAR_REF:-}}"
+
+          # 第三优先级：仓库内文件（便于随 commit 一起版本化）
+          if [ -f config/upstream.env ]; then
+            . ./config/upstream.env
+            REPO="${REPO:-${UPSTREAM_REPO:-}}"
+            REF="${REF:-${UPSTREAM_REF:-}}"
+          fi
+
+          REPO="${REPO:-czghzh/immortalwrt-wen}"
+          REF="${REF:-master}"
+          case "$REPO" in
+            */*) ;;
+            *) echo "::error::UPSTREAM_REPO 格式应为 owner/repo，当前: $REPO"; exit 1 ;;
+          esac
+
+          SAFE_REPO=$(printf '%s' "$REPO" | sed 's/[^a-zA-Z0-9._-]/-/g')
+          SAFE_REF=$(printf '%s' "$REF" | sed 's/[^a-zA-Z0-9._-]/-/g')
+          echo "REPO_URL=https://github.com/${REPO}.git" >> "$GITHUB_ENV"
+          echo "UPSTREAM_REF=${REF}" >> "$GITHUB_ENV"
+          echo "SOURCE_SLUG=${SAFE_REPO}" >> "$GITHUB_ENV"
+          echo "SAFE_REF=${SAFE_REF}" >> "$GITHUB_ENV"
+          echo "上游源码: ${REPO} @ ${REF}"
+
+      - name: Free disk, swap and dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/lib/jvm 2>/dev/null || true
+          sudo docker image prune --all --force 2>/dev/null || true
+          sudo -E apt-get -yqq purge firefox snapd 2>/dev/null || true
+          sudo swapoff -a 2>/dev/null || true
+          sudo rm -f /swapfile
+          sudo fallocate -l 8G /swapfile
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile && sudo swapon /swapfile
+          sudo -E apt-get -yqq update
+          sudo -E apt-get -yqq install --no-install-recommends \
+            build-essential clang llvm libssl-dev libelf-dev bc flex bison \
+            gawk gettext git subversion python3 python3-setuptools rsync unzip zip \
+            zstd dos2unix ccache qemu-utils file wget curl libncurses-dev xz-utils jq
+          sudo -E apt-get -yqq autoremove --purge
+          sudo -E apt-get -yqq clean
+          echo "磁盘:"; df -hT
+          echo "内存:"; free -h
+
+      - name: Clone upstream source
+        run: |
+          set -euo pipefail
+          sudo mkdir -p "$BUILD_ROOT"
+          sudo chown "$USER":"$USER" "$BUILD_ROOT"
+          cd "$BUILD_ROOT"
+          git clone "$REPO_URL" -b "$UPSTREAM_REF" --single-branch --depth=1 openwrt
+          ln -sfn "$BUILD_ROOT/openwrt" "$GITHUB_WORKSPACE/openwrt"
+          cd openwrt
+          mkdir -p .ccache staging_dir dl
+          echo "上游提交: $(git rev-parse --short HEAD)"
+
+      - name: Verify upstream supports this device
+        env:
+          TARGET: ${{ matrix.target }}
+          SUBTARGET: ${{ matrix.subtarget }}
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          set -euo pipefail
+          cd "$CACHE_ROOT"
+          TMK="target/linux/${TARGET}/Makefile"
+          IMK="target/linux/${TARGET}/image/${SUBTARGET}.mk"
+          [ -f "$TMK" ] || { echo "::error::上游没有 $TMK —— 换上游后请更新 config/devices.json"; exit 1; }
+          [ -f "$IMK" ] || { echo "::error::上游没有 $IMK —— 换上游后请更新 config/devices.json"; exit 1; }
+          grep -q "define Device/${PROFILE}" "$IMK" || {
+            echo "::error::上游 ${IMK} 中找不到 Device/${PROFILE}"
+            echo "可选 profile:"; grep -oP '(?<=^define Device/)[^ ]+' "$IMK" || true
+            echo "请修改 config/devices.json 或改用其他上游源码"; exit 1; }
+          echo "兼容性校验通过: ${TARGET}/${SUBTARGET} :: ${PROFILE}"
+
+      - name: Compute cache keys
+        id: cache-key
+        run: |
+          set -euo pipefail
+          cd "$CACHE_ROOT"
+          COMMIT=$(git rev-parse --short HEAD)
+          TC_KEY="ponwrt-tc-${SOURCE_SLUG}-${SAFE_REF}-${COMMIT}"
+          CC_KEY="ponwrt-cc-${SOURCE_SLUG}-${SAFE_REF}"
+          echo "tc-key=${TC_KEY}" >> "$GITHUB_OUTPUT"
+          echo "tc-restore=ponwrt-tc-${SOURCE_SLUG}-${SAFE_REF}-" >> "$GITHUB_OUTPUT"
+          echo "cc-key=${CC_KEY}" >> "$GITHUB_OUTPUT"
+          echo "dl-key=ponwrt-${SOURCE_SLUG}-dl-${SAFE_REF}-$(date +%Y%W)" >> "$GITHUB_OUTPUT"
+          echo "dl-restore=ponwrt-${SOURCE_SLUG}-dl-${SAFE_REF}-" >> "$GITHUB_OUTPUT"
+          echo "commit=${COMMIT}" >> "$GITHUB_OUTPUT"
+          echo "工具链缓存键: ${TC_KEY}"
+
+      - name: Restore toolchain cache
+        id: tc-restore
+        if: ${{ env.IGNORE_CACHE != 'true' }}
+        uses: actions/cache/restore@v5
+        with:
+          key: ${{ steps.cache-key.outputs.tc-key }}
+          restore-keys: ${{ steps.cache-key.outputs.tc-restore }}
+          path: |
+            ${{ env.CACHE_ROOT }}/staging_dir/host*
+            ${{ env.CACHE_ROOT }}/staging_dir/tool*
+
+      - name: Restore ccache
+        id: cc-restore
+        if: ${{ env.IGNORE_CACHE != 'true' }}
+        uses: actions/cache/restore@v5
+        with:
+          key: ${{ steps.cache-key.outputs.cc-key }}.${{ github.run_id }}.${{ github.run_attempt }}
+          restore-keys: ${{ steps.cache-key.outputs.cc-key }}.
+          path: ${{ env.CACHE_ROOT }}/.ccache
+
+      - name: Restore dl cache
+        id: dl-restore
+        if: ${{ env.IGNORE_CACHE != 'true' }}
+        uses: actions/cache/restore@v5
+        with:
+          key: ${{ steps.cache-key.outputs.dl-key }}
+          restore-keys: ${{ steps.cache-key.outputs.dl-restore }}
+          path: ${{ env.CACHE_ROOT }}/dl
+
+      - name: Prepare restored cache
+        id: cache-prep
+        if: ${{ steps.tc-restore.outputs.cache-matched-key != '' || steps.cc-restore.outputs.cache-matched-key != '' }}
+        env:
+          CACHE_EXACT: ${{ steps.tc-restore.outputs.cache-hit == 'true' && 'true' || 'false' }}
+        run: |
+          echo "工具链缓存来源: ${{ steps.tc-restore.outputs.cache-matched-key }}"
+          bash "$GITHUB_WORKSPACE/scripts/cache-stamps.sh" prepare "$CACHE_ROOT"
+
+      - name: Update & install feeds
+        run: |
+          set -euo pipefail
+          cd "$CACHE_ROOT"
+          # 额外 feed 写在 config/feeds.txt（每行: 名称 URL [分支]），可为空
+          if [ -f "$GITHUB_WORKSPACE/config/feeds.txt" ]; then
+            while read -r name url ref || [ -n "${name:-}" ]; do
+              [ -z "${name:-}" ] && continue
+              case "$name" in \#*) continue ;; esac
+              echo "src-git ${name} ${url};${ref:-master}" >> feeds.conf.default
+            done < "$GITHUB_WORKSPACE/config/feeds.txt"
+          fi
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Optional plugin hook (diy-part1.sh)
+        run: bash "$GITHUB_WORKSPACE/diy-part1.sh"
+
+      - name: Load configuration
+        env:
+          PROFILE: ${{ matrix.profile }}
+          PLUGINS: ${{ inputs.plugins || 'none' }}
+          BUILD_DIR: ${{ env.CACHE_ROOT }}
+        run: bash "$GITHUB_WORKSPACE/scripts/prepare-config.sh" "$PROFILE" "$PLUGINS"
+
+      - name: Apply defaults (diy-part2.sh)
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: bash "$GITHUB_WORKSPACE/diy-part2.sh"
+
+      - name: Validate configuration
+        env:
+          TARGET: ${{ matrix.target }}
+          SUBTARGET: ${{ matrix.subtarget }}
+          PROFILE: ${{ matrix.profile }}
+        run: bash "$GITHUB_WORKSPACE/scripts/defconfig.sh" "$CACHE_ROOT" "$TARGET" "$SUBTARGET" "$PROFILE"
+
+      - name: Download toolchain sources
+        if: >-
+          ${{ env.IGNORE_CACHE == 'true' || steps.tc-restore.outputs.cache-matched-key == '' ||
+              steps.cache-prep.outputs.need_rebuild == 'true' }}
+        run: |
+          cd "$CACHE_ROOT"
+          for i in 1 2 3; do
+            echo "===== tools/toolchain 下载 第 $i 次 ====="
+            make tools/download toolchain/download -j8 && break
+            sleep 5
+          done
+          find dl -size -1024c -type f -delete 2>/dev/null || true
+
+      - name: Build tools & toolchain
+        id: toolchain
+        if: >-
+          ${{ env.IGNORE_CACHE == 'true' || steps.tc-restore.outputs.cache-matched-key == '' ||
+              steps.cache-prep.outputs.need_rebuild == 'true' }}
+        run: |
+          cd "$CACHE_ROOT"
+          make tools/install -j"$(nproc)" || make tools/install -j1 V=s
+          make toolchain/install -j"$(nproc)" || make toolchain/install -j1 V=s
+          mkdir -p tmp && echo 1 > tmp/.build
+          bash "$GITHUB_WORKSPACE/scripts/cache-stamps.sh" fingerprint "$CACHE_ROOT"
+          bash "$GITHUB_WORKSPACE/scripts/cache-stamps.sh" freeze "$CACHE_ROOT" || true
+
+      - name: Save toolchain cache
+        if: >-
+          ${{ !cancelled() && steps.toolchain.outcome == 'success' && steps.tc-restore.outputs.cache-hit != 'true' }}
+        continue-on-error: true
+        uses: actions/cache/save@v5
+        with:
+          key: ${{ steps.cache-key.outputs.tc-key }}
+          path: |
+            ${{ env.CACHE_ROOT }}/staging_dir/host*
+            ${{ env.CACHE_ROOT }}/staging_dir/tool*
+
+      - name: Download packages
+        if: ${{ env.BUILD_SCOPE != 'toolchain-only' }}
+        run: |
+          cd "$CACHE_ROOT"
+          for i in 1 2 3; do
+            make download -j8 && break
+            sleep 5
+          done
+          find dl -size -1024c -type f -delete 2>/dev/null || true
+          echo "dl 文件数: $(ls -1 dl 2>/dev/null | wc -l)"
+
+      - name: Save dl cache
+        if: ${{ steps.dl-restore.outputs.cache-hit != 'true' }}
+        continue-on-error: true
+        uses: actions/cache/save@v5
+        with:
+          key: ${{ steps.cache-key.outputs.dl-key }}
+          path: ${{ env.CACHE_ROOT }}/dl
+
+      - name: Setup ccache (opt-in)
+        if: ${{ env.BUILD_SCOPE != 'toolchain-only' }}
+        run: |
+          cd "$CACHE_ROOT"
+          if grep -q '^CONFIG_CCACHE=y' .config; then
+            if [ -x staging_dir/host/bin/ccache ]; then
+              echo "ccache 就绪: $(staging_dir/host/bin/ccache --version | head -1)"
+              exit 0
+            fi
+            echo "::warning::缓存缺 ccache host 工具，尝试补装"
+            if make tools/ccache/install -j"$(nproc)"; then
+              echo "ccache 补装成功"
+            else
+              echo "::warning::补装失败，关闭 ccache 继续编译"
+              sed -i 's/^CONFIG_CCACHE=y/# CONFIG_CCACHE is not set/' .config
+            fi
+          fi
+
+      - name: Compile firmware
+        id: compile
+        if: ${{ env.BUILD_SCOPE != 'toolchain-only' }}
+        env:
+          TARGET: ${{ matrix.target }}
+          SUBTARGET: ${{ matrix.subtarget }}
+        run: |
+          set -o pipefail
+          cd "$CACHE_ROOT"
+          JOBS=$(awk -v p="$(nproc)" '/^MemAvailable:/{m=int($2/2097152)+1} END{print m<p?m:p}' /proc/meminfo)
+          JOBS=$(( JOBS < 1 ? 1 : JOBS ))
+          LOGDIR="$GITHUB_WORKSPACE/build-logs"
+          mkdir -p "$LOGDIR"; : > "$LOGDIR/build.log"
+          echo "开始编译 (${JOBS} 线程): ${{ matrix.profile }}"
+          try_build() {
+            local tag="$1"; shift
+            echo "::group::make $* [$tag]"
+            make "$@" 2>&1 | tee -a "$LOGDIR/build.log"
+            local rc=${PIPESTATUS[0]}
+            echo "::endgroup::"
+            return "$rc"
+          }
+          if ! try_build "j${JOBS}" -j"${JOBS}"; then
+            FAILED_SUB=$(grep -oE 'ERROR: [^ ]+ failed to build' "$LOGDIR/build.log" \
+              | tail -1 | sed 's/^ERROR: //; s/ failed to build$//' || true)
+            case "$FAILED_SUB" in
+              target/linux) VERBOSE_TARGET="target/linux/install" ;;
+              package/*)    VERBOSE_TARGET="$FAILED_SUB/compile" ;;
+              *)            VERBOSE_TARGET="" ;;
+            esac
+            if [ -n "$VERBOSE_TARGET" ]; then
+              make -j1 V=s "$VERBOSE_TARGET" >> "$LOGDIR/build.log" 2>&1 || true
+              tail -60 "$LOGDIR/build.log"
+            elif ! try_build "j1" -j1; then
+              try_build "verbose" -j1 V=s || true
+            fi
+          fi
+
+          FIRMWARE_DIR="bin/targets/${TARGET}/${SUBTARGET}"
+          FWCOUNT=$(find "$FIRMWARE_DIR" -maxdepth 1 -type f \
+            \( -name '*sysupgrade*' -o -name '*factory*' -o -name '*.itb' \) 2>/dev/null | wc -l)
+          if [ "$FWCOUNT" -lt 1 ]; then
+            echo "::group::失败定位"
+            grep -nE '(^|[[:space:]])(ERROR:|error:|\*\*\* .*Error [0-9]+)|unable to select|no such package|Image too big' \
+              "$LOGDIR/build.log" | tail -40 || true
+            tail -40 "$LOGDIR/build.log" || true
+            echo "::endgroup::"
+            cp -f "$LOGDIR/build.log" "$LOGDIR/failure.log" || true
+            echo "::error::未找到固件产物（${FIRMWARE_DIR}），详见 build-logs artifact"
+            exit 1
+          fi
+          echo "固件产物: ${FWCOUNT} 个"
+          echo "status=success" >> "$GITHUB_OUTPUT"
+          echo "FIRMWARE_DIR=${FIRMWARE_DIR}" >> "$GITHUB_ENV"
+
+      - name: Upload build logs on failure
+        if: ${{ always() && !success() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: build-logs-${{ matrix.key }}-${{ github.run_id }}
+          path: build-logs/
+          if-no-files-found: ignore
+
+      - name: Save ccache
+        if: ${{ !cancelled() && (steps.compile.outcome == 'success' || steps.compile.outcome == 'failure') }}
+        continue-on-error: true
+        uses: actions/cache/save@v5
+        with:
+          key: ${{ steps.cache-key.outputs.cc-key }}.${{ github.run_id }}.${{ github.run_attempt }}
+          path: ${{ env.CACHE_ROOT }}/.ccache
+
+      - name: Organize firmware
+        id: organize
+        if: ${{ steps.compile.outputs.status == 'success' }}
+        run: |
+          set -euo pipefail
+          cd "$CACHE_ROOT/$FIRMWARE_DIR"
+          rm -rf packages
+          NOW=$(date '+%Y-%m-%d_%H%M%S')
+          for f in *; do
+            [ -f "$f" ] || continue
+            case "$f" in
+              sha256sums) continue ;;
+              *-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]_[0-9][0-9][0-9][0-9][0-9][0-9].bin|\
+              *-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]_[0-9][0-9][0-9][0-9][0-9][0-9].itb) continue ;;
+            esac
+            mv -f -- "$f" "${f%.*}-${NOW}.${f##*.}"
+          done
+          sha256sum * > sha256sums 2>/dev/null || true
+          echo "FW_TS=${NOW}" >> "$GITHUB_ENV"
+          echo "FIRMWARE=$CACHE_ROOT/$FIRMWARE_DIR" >> "$GITHUB_ENV"
+          echo "status=success" >> "$GITHUB_OUTPUT"
+
+      - name: Upload firmware directory
+        if: ${{ steps.organize.outputs.status == 'success' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: ponwrt-${{ matrix.key }}-${{ github.run_id }}
+          path: ${{ env.FIRMWARE }}/
+          if-no-files-found: error
+
+      - name: Generate release notes
+        id: tag
+        if: >-
+          ${{ env.UPLOAD_RELEASE == 'true' && env.BUILD_SCOPE == 'firmware' &&
+              steps.organize.outputs.status == 'success' }}
+        run: |
+          set -euo pipefail
+          TAG=$(printf '%s' "ponwrt-${{ matrix.profile }}-${SOURCE_SLUG}" | sed 's/[^a-zA-Z0-9._-]/-/g')
+          echo "release_tag=${TAG}" >> "$GITHUB_OUTPUT"
+          {
+            echo "## PonWrt 自动编译固件"
+            echo ""
+            echo "| 项目 | 详情 |"
+            echo "|------|------|"
+            echo "| 机型 | \`${{ matrix.name }}\` |"
+            echo "| Target | \`${{ matrix.target }}/${{ matrix.subtarget }}\` |"
+            echo "| Profile | \`${{ matrix.profile }}\` |"
+            echo "| 上游 | https://github.com/${SOURCE_SLUG} |"
+            echo "| 分支 | \`${UPSTREAM_REF}\` |"
+            echo "| 提交 | \`${{ steps.cache-key.outputs.commit }}\` |"
+            echo "| 编译时间 | ${FW_TS:-$(date '+%Y-%m-%d_%H%M%S')} (Asia/Shanghai) |"
+            echo ""
+            echo "### 固件文件校验"
+            echo '```'
+            (cd "$FIRMWARE" && sha256sum * 2>/dev/null | grep -v sha256sums)
+            echo '```'
+            echo ""
+            echo "> 固定 tag 滚动发布，取文件名时间戳最新的一份刷机。"
+          } > "$GITHUB_WORKSPACE/release.txt"
+          echo "status=success" >> "$GITHUB_OUTPUT"
+
+      - name: Prune stale release assets
+        if: ${{ env.UPLOAD_RELEASE == 'true' && env.PRUNE_RELEASE == 'true' && steps.tag.outputs.status == 'success' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.tag.outputs.release_tag }}
+        run: |
+          REL_ID=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.id' 2>/dev/null || true)
+          if [ -z "$REL_ID" ]; then echo "Release $TAG 尚不存在，跳过清理"; exit 0; fi
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases/$REL_ID/assets" \
+            --jq '.[].name' 2>/dev/null > assets.txt || true
+          while IFS= read -r name; do
+            [ -n "$name" ] || continue
+            gh release delete-asset "$TAG" "$name" --repo "$GITHUB_REPOSITORY" -y 2>/dev/null || true
+          done < assets.txt
+          echo "旧资产清理完成"
+
+      - name: Upload firmware to release
+        if: ${{ steps.tag.outputs.status == 'success' }}
+        uses: softprops/action-gh-release@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ steps.tag.outputs.release_tag }}
+          body_path: release.txt
+          prerelease: true
+          fail_on_unmatched_files: false
+          files: ${{ env.FIRMWARE }}/*
+
+      - name: Delete old workflow runs
+        if: ${{ steps.compile.outputs.status == 'success' }}
+        uses: Mattraks/delete-workflow-runs@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          retain_days: 7
+          keep_minimum_runs: 10
