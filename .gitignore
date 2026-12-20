@@ -1,0 +1,6 @@
+/openwrt
+/build-logs/
+/release.txt
+/assets.txt
+*.log
+.DS_Store
