@@ -265,4 +265,3 @@ case "$CMD" in
     exit 2
     ;;
 esac
-
