@@ -5,7 +5,8 @@ name: Build PonWrt (ZX279131/132/133)
 #   1. Run workflow 时填写 upstream_repo / upstream_ref
 #   2. 仓库 Variables：UPSTREAM_REPO / UPSTREAM_REF
 #   3. 文件 config/upstream.env
-# 机型清单在 config/devices.json，增删机型不用改本文件。
+# 上游源码/分支/机型已做成下拉选项；机型另有勾选框，勾选优先（有勾选则忽略机型下拉）。
+# 机型清单在 config/devices.json，增删机型需同步本文件下拉选项。
 
 env:
   BUILD_ROOT: /workdir
@@ -21,20 +22,70 @@ on:
   workflow_dispatch:
     inputs:
       upstream_repo:
-        description: "上游源码 owner/repo（留空=仓库变量或 config/upstream.env）"
-        required: false
-        type: string
-        default: ""
+        description: "上游源码（__var__=按仓库变量/config/upstream.env）"
+        required: true
+        type: choice
+        default: czghzh/immortalwrt-wen
+        options:
+          - czghzh/immortalwrt-wen
+          - __var__
       upstream_ref:
-        description: "上游分支/标签（留空=仓库变量或 master）"
-        required: false
-        type: string
-        default: ""
+        description: "上游分支/标签（__var__=按仓库变量/config/upstream.env）"
+        required: true
+        type: choice
+        default: master
+        options:
+          - master
+          - __var__
       devices:
-        description: "机型 profile，逗号分隔；留空=全部（见 config/devices.json）"
+        description: "机型下拉（profile；all=全部；勾选下方机型后此项失效）"
+        required: true
+        default: all
+        type: choice
+        options:
+          - all
+          - zte_f7610u
+          - zte_f7610m0
+          - zte_g7615-cmcc
+          - zte_g7615-ct
+          - zte_hx5-fm1pro
+          - zte_g7611v2
+          - zte_g7615av5
+      dev_f7610u:
+        description: "☑ ZTE F7610U / F4610U (ZX279131)"
         required: false
-        type: string
-        default: ""
+        default: false
+        type: boolean
+      dev_f7610m0:
+        description: "☑ ZTE F7610M0 (ZX279131)"
+        required: false
+        default: false
+        type: boolean
+      dev_g7615_cmcc:
+        description: "☑ ZTE ZXHN G7615 CMCC (ZX279132)"
+        required: false
+        default: false
+        type: boolean
+      dev_g7615_ct:
+        description: "☑ ZTE ZXHN G7615 CT (ZX279132)"
+        required: false
+        default: false
+        type: boolean
+      dev_hx5_fm1pro:
+        description: "☑ ZTE HX5-FM1Pro (ZX279132)"
+        required: false
+        default: false
+        type: boolean
+      dev_g7611v2:
+        description: "☑ ZTE ZXHN G7611V2 (ZX279133)"
+        required: false
+        default: false
+        type: boolean
+      dev_g7615av5:
+        description: "☑ ZTE ZXHN G7615AV5 (ZX279133)"
+        required: false
+        default: false
+        type: boolean
       plugins:
         description: "插件档位：none=基础 / common=常用 / all=全部"
         required: false
@@ -101,11 +152,34 @@ jobs:
         id: set
         env:
           DEVICES: ${{ inputs.devices }}
+          D_F7610U: ${{ inputs.dev_f7610u }}
+          D_F7610M0: ${{ inputs.dev_f7610m0 }}
+          D_G7615_CMCC: ${{ inputs.dev_g7615_cmcc }}
+          D_G7615_CT: ${{ inputs.dev_g7615_ct }}
+          D_HX5_FM1PRO: ${{ inputs.dev_hx5_fm1pro }}
+          D_G7611V2: ${{ inputs.dev_g7611v2 }}
+          D_G7615AV5: ${{ inputs.dev_g7615av5 }}
         run: |
           set -euo pipefail
           FILE=config/devices.json
           [ -f "$FILE" ] || { echo "::error::缺少 $FILE"; exit 1; }
           REQ=$(printf '%s' "${DEVICES:-}" | tr -d ' ')
+
+          # 机型勾选框优先：任一勾选则忽略机型下拉（all / profile）
+          CHECKED=""
+          [ "${D_F7610U:-}" = "true" ]     && CHECKED="$CHECKED,zte_f7610u"
+          [ "${D_F7610M0:-}" = "true" ]    && CHECKED="$CHECKED,zte_f7610m0"
+          [ "${D_G7615_CMCC:-}" = "true" ] && CHECKED="$CHECKED,zte_g7615-cmcc"
+          [ "${D_G7615_CT:-}" = "true" ]   && CHECKED="$CHECKED,zte_g7615-ct"
+          [ "${D_HX5_FM1PRO:-}" = "true" ] && CHECKED="$CHECKED,zte_hx5-fm1pro"
+          [ "${D_G7611V2:-}" = "true" ]    && CHECKED="$CHECKED,zte_g7611v2"
+          [ "${D_G7615AV5:-}" = "true" ]   && CHECKED="$CHECKED,zte_g7615av5"
+          CHECKED="${CHECKED#,}"
+          if [ -n "$CHECKED" ]; then
+            echo "已勾选机型，忽略机型下拉（${DEVICES:-all}）"
+            REQ="$CHECKED"
+          fi
+          if [ "$REQ" = "all" ]; then REQ=""; fi
 
           UNKNOWN=$(jq -r --arg d "$REQ" \
             '($d | split(",")[]) as $x | select(all(.[]; .profile != $x) and $x != "")' "$FILE" || true)
@@ -150,6 +224,9 @@ jobs:
           VAR_REF: ${{ vars.UPSTREAM_REF }}
         run: |
           set -euo pipefail
+          # 下拉选 __var__ 时视为未指定，回落到仓库变量 / config/upstream.env
+          case "$INPUT_REPO" in __var__|"") INPUT_REPO="" ;; esac
+          case "$INPUT_REF" in __var__|"") INPUT_REF="" ;; esac
           REPO="${INPUT_REPO:-${VAR_REPO:-}}"
           REF="${INPUT_REF:-${VAR_REF:-}}"
 
