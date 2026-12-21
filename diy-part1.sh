@@ -102,6 +102,7 @@ cd "$SRC"
 #   luci-theme-maofan（主题外壳） / luci-app-maofan（仪表盘页面） -> luci feed
 #   maofan-data（ucode 采集器 + rpcd 后端） / maofan-stun（NAT 探测） -> packages feed
 # 依赖 ucode/rpcd/luci-base 上游均已有；默认选中项见 configs/common.config。
+# 另外一个主题备注：https://github.com/cheneylaw/luci-theme-lusion
 if ! pkg_ready luci-theme-maofan; then
   MTMP="$(mktemp -d)/maofan"
   if clone_sparse "https://github.com/huladabang/luci-theme-maofan.git" "$MTMP" "main" "packages"; then
