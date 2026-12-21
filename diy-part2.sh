@@ -3,7 +3,7 @@
 # diy-part2.sh —— 配置生成后的默认设置（.config 已写入、defconfig 之前）
 #   1) 主机名 PonWrt-<机型> / 时区 CST-8 / Asia/Shanghai（99-ponwrt-defaults）
 #   2) LuCI 默认语言 zh_cn（98-luci-lang-cn）
-#   3) 默认主题 Carbon + 失效主题回退（97-luci-theme-carbon）
+#   3) 默认主题 MaoFan + 失效主题回退（97-luci-theme-maofan）
 # 如需自定义，在 custom/diy-part2.local.sh 中写。
 # ================================================================
 set -euo pipefail
@@ -58,10 +58,12 @@ EOF
 chmod +x "$LANG_DEF"
 echo "✅ 默认语言 -> zh_cn"
 
-# ---- 3. 默认主题 Carbon（含升级后失效主题回退）----
-# Carbon 自带 30_luci-theme-carbon 在首次安装时设为默认；这里处理保留配置升级
-# 但仍停留在 bootstrap / 已卸载主题的情况，把 mediaurlbase 指回 Carbon。
-THEME_DEF="$SRC/files/etc/uci-defaults/97-luci-theme-carbon"
+# ---- 3. 默认主题 MaoFan（含升级后失效主题回退）----
+# 主题包自带的 30-luci-theme-maofan 只注册 luci.themes.Maofan，不切换默认；
+# 这里处理全新安装与保留配置升级：当前主题为空 / bootstrap / 已卸载时，
+# 把 mediaurlbase 指回 MaoFan（/luci-static/maofan）。
+THEME_DEF="$SRC/files/etc/uci-defaults/97-luci-theme-maofan"
+rm -f "$SRC/files/etc/uci-defaults/97-luci-theme-carbon"   # 清理旧 Carbon 回退脚本
 cat > "$THEME_DEF" <<'EOF'
 #!/bin/sh
 changed=0
@@ -92,15 +94,15 @@ for name in $(uci -q show luci.themes 2>/dev/null | sed -n 's/^luci\.themes\.\([
 done
 
 if [ "$need_default" = 1 ]; then
-  uci -q set luci.themes.Carbon='/luci-static/carbon'
-  uci -q set luci.main.mediaurlbase='/luci-static/carbon'
+  uci -q set luci.themes.Maofan='/luci-static/maofan'
+  uci -q set luci.main.mediaurlbase='/luci-static/maofan'
   changed=1
 fi
 [ "$changed" = 1 ] && uci -q commit luci
 exit 0
 EOF
 chmod +x "$THEME_DEF"
-echo "✅ 默认主题 -> Carbon (/luci-static/carbon)，含失效主题回退"
+echo "✅ 默认主题 -> MaoFan (/luci-static/maofan)，含失效主题回退"
 
 if [ -f "$ROOT/custom/diy-part2.local.sh" ]; then
   echo "运行 custom/diy-part2.local.sh"

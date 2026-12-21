@@ -12,7 +12,9 @@
 #   所以这里一律手动 ln -sfn 建符号链接。
 #
 # 注入内容（与 plugins 档位无关，始终执行）：
-#   - Carbon 主题   mrjoechen/luci-theme-carbon -> luci feed（默认主题）
+#   - MaoFan 主题与仪表盘   huladabang/luci-theme-maofan（默认主题）
+#     luci-theme-maofan / luci-app-maofan -> luci feed
+#     maofan-data / maofan-stun           -> packages feed
 #   - lumen         xxosdev/luci-app-lumen       -> luci feed（common 档勾选）
 #   - ttyd 1.7.7 + libwebsockets 5.1 启动即退出修复补丁（条件应用）
 #   - libffi 3.8.3 开发头文件安装修复（移除失效的 fficonfig.h 复制）
@@ -95,13 +97,20 @@ inject_feed_pkg() {
 
 cd "$SRC"
 
-# ---- 1. Carbon 主题（始终层，默认主题）----
-if ! pkg_ready luci-theme-carbon; then
-  TMP="$(mktemp -d)/carbon"
-  if clone "https://github.com/mrjoechen/luci-theme-carbon" "$TMP" "main"; then
-    inject_luci_pkg "$TMP" "luci-theme-carbon"
+# ---- 1. MaoFan（猫点饭）主题与仪表盘（始终层，默认主题）----
+# 来源 huladabang/luci-theme-maofan 的 packages/，共 4 个包：
+#   luci-theme-maofan（主题外壳） / luci-app-maofan（仪表盘页面） -> luci feed
+#   maofan-data（ucode 采集器 + rpcd 后端） / maofan-stun（NAT 探测） -> packages feed
+# 依赖 ucode/rpcd/luci-base 上游均已有；默认选中项见 configs/common.config。
+if ! pkg_ready luci-theme-maofan; then
+  MTMP="$(mktemp -d)/maofan"
+  if clone_sparse "https://github.com/huladabang/luci-theme-maofan.git" "$MTMP" "main" "packages"; then
+    inject_feed_pkg "$MTMP/packages/luci-theme-maofan" "luci-theme-maofan" "luci"
+    inject_feed_pkg "$MTMP/packages/luci-app-maofan" "luci-app-maofan" "luci"
+    inject_feed_pkg "$MTMP/packages/maofan-data" "maofan-data" "packages"
+    inject_feed_pkg "$MTMP/packages/maofan-stun" "maofan-stun" "packages"
   else
-    echo "::warning::Carbon 主题拉取失败，固件将回退默认主题"
+    echo "::warning::MaoFan 主题拉取失败，固件将回退默认主题"
   fi
 fi
 
