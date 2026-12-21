@@ -15,6 +15,7 @@
 #   - Carbon 主题   mrjoechen/luci-theme-carbon -> luci feed（默认主题）
 #   - lumen         xxosdev/luci-app-lumen       -> luci feed（common 档勾选）
 #   - ttyd 1.7.7 + libwebsockets 5.1 启动即退出修复补丁（条件应用）
+#   - libffi 3.8.3 开发头文件安装修复（移除失效的 fficonfig.h 复制）
 # 如需其它自定义，写在 custom/diy-part1.local.sh，避免改动本文件。
 # ================================================================
 set -euo pipefail
@@ -108,7 +109,27 @@ if [ -f "$TTYD_PATCH" ]; then
   done
 fi
 
-# ---- 4. 用户本地扩展钩子 ----
+# ---- 4. libffi 3.8.3 InstallDev 找不到 fficonfig.h ----
+# 上游 czghzh/immortalwrt-wen 的 libffi Makefile 仍保留旧版复制语句：
+#   $(CP) $(PKG_BUILD_DIR)/$(GNU_TARGET_NAME)*/fficonfig.h $(1)/usr/include/
+# libffi 3.8.x 不再把 fficonfig.h 放到该目录，导致 InstallDev 失败。
+# OpenWrt 官方 master 已移除这三行；ffi.h 只包含 ffitarget.h，不依赖 fficonfig.h。
+LIBFFI_MK="$SRC/package/libs/libffi/Makefile"
+if [ -f "$LIBFFI_MK" ] && grep -q 'fficonfig\.h' "$LIBFFI_MK"; then
+  python3 - "$LIBFFI_MK" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+old = "\t$(CP) \\\n\t\t$(PKG_BUILD_DIR)/$(GNU_TARGET_NAME)*/fficonfig.h \\\n\t\t$(1)/usr/include/\n"
+if old in s:
+    open(p, "w").write(s.replace(old, ""))
+    print("✅ libffi 已移除失效的 fficonfig.h 复制语句")
+else:
+    print("::warning::fficonfig.h 格式不匹配，请人工检查 libffi Makefile")
+PY
+fi
+
+# ---- 5. 用户本地扩展钩子 ----
 if [ -f "$ROOT/custom/diy-part1.local.sh" ]; then
   echo "运行 custom/diy-part1.local.sh"
   BUILD_DIR="$SRC" bash "$ROOT/custom/diy-part1.local.sh"
