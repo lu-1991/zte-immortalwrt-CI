@@ -16,6 +16,8 @@
 #   - lumen         xxosdev/luci-app-lumen       -> luci feed（common 档勾选）
 #   - ttyd 1.7.7 + libwebsockets 5.1 启动即退出修复补丁（条件应用）
 #   - libffi 3.8.3 开发头文件安装修复（移除失效的 fficonfig.h 复制）
+#   - zmesh + luci-app-zmesh  fxfall/ZWRT 的 package/fxfall/zmesh（稀疏拉取，
+#     zmesh -> packages feed，luci-app-zmesh -> luci feed）
 # 如需其它自定义，写在 custom/diy-part1.local.sh，避免改动本文件。
 # ================================================================
 set -euo pipefail
@@ -40,6 +42,13 @@ clone() {
   fi
 }
 
+# 稀疏克隆只取指定子目录；$1=url $2=目标目录 $3=分支 $4...=要取的路径
+clone_sparse() {
+  local url="$1" dir="$2" br="$3"; shift 3
+  git clone --depth 1 --filter=blob:none --sparse -b "$br" "$url" "$dir" >/dev/null 2>&1 || return 1
+  git -C "$dir" sparse-checkout set "$@" >/dev/null 2>&1
+}
+
 # luci feed 是否已就绪
 pkg_ready() { [ -f "package/feeds/luci/$1/Makefile" ]; }
 
@@ -60,6 +69,25 @@ inject_luci_pkg() {
   ln -sfn "../../../$feed_dir/$name" "package/feeds/luci/$name"
   if [ -f "package/feeds/luci/$name/Makefile" ]; then
     echo "✅ $name -> $feed_dir/$name (+ luci feed 符号链接)"
+  else
+    echo "::error::$name 符号链接无效，包可能装不进固件"
+  fi
+}
+
+# 把外部包目录注入指定 feed 并建符号链接（刷新已有副本）
+# $1=含 Makefile 的源目录 $2=包目录名 $3=feed 名（luci / packages）
+inject_feed_pkg() {
+  local src="$1" name="$2" feed="$3" feed_dir="feeds/$3/extra"
+  if [ ! -f "$src/Makefile" ]; then
+    echo "::warning::$name 无 Makefile，跳过注入"
+    return 0
+  fi
+  mkdir -p "$feed_dir" "package/feeds/$feed"
+  rm -rf "$feed_dir/$name"
+  cp -r "$src" "$feed_dir/$name"
+  ln -sfn "../../../$feed_dir/$name" "package/feeds/$feed/$name"
+  if [ -f "package/feeds/$feed/$name/Makefile" ]; then
+    echo "✅ $name -> $feed_dir/$name (+ $feed feed 符号链接)"
   else
     echo "::error::$name 符号链接无效，包可能装不进固件"
   fi
@@ -129,7 +157,23 @@ else:
 PY
 fi
 
-# ---- 5. 用户本地扩展钩子 ----
+# ---- 5. zmesh + luci-app-zmesh（Mesh 控制器与 LuCI，默认启用）----
+# 来源 fxfall/ZWRT（分支 next）的 package/fxfall/zmesh。ZWRT 整树（7.x 内核）
+# 与当前上游（6.18）差异太大，不做整树替换，只稀疏拉取该子树：
+#   zmesh/zmesh          -> packages feed（zmeshd-ir / zmeshd / zmesh-ctl）
+#   zmesh/luci-app-zmesh -> luci feed（依赖 luci-base + rpcd-mod-ucode）
+# ip-bridge 由上游 iproute2 自带子包提供；默认选中项见 configs/common.config。
+if ! pkg_ready luci-app-zmesh; then
+  ZTMP="$(mktemp -d)/zwrt"
+  if clone_sparse "https://github.com/fxfall/ZWRT.git" "$ZTMP" "next" "package/fxfall/zmesh"; then
+    inject_feed_pkg "$ZTMP/package/fxfall/zmesh/zmesh" "zmesh" "packages"
+    inject_feed_pkg "$ZTMP/package/fxfall/zmesh/luci-app-zmesh" "luci-app-zmesh" "luci"
+  else
+    echo "::warning::zmesh 拉取失败（fxfall/ZWRT@next），固件将缺少 ZMesh"
+  fi
+fi
+
+# ---- 6. 用户本地扩展钩子 ----
 if [ -f "$ROOT/custom/diy-part1.local.sh" ]; then
   echo "运行 custom/diy-part1.local.sh"
   BUILD_DIR="$SRC" bash "$ROOT/custom/diy-part1.local.sh"
