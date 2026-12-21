@@ -21,22 +21,25 @@
 ## 目录结构
 
 ```
-.github/workflows/build.yml   # 云编译工作流（手动触发 + 每周日定时）
-config/devices.json           # 机型清单：target/subtarget/profile（单一事实来源）
-config/upstream.env           # 默认上游仓库与分支
-config/feeds.txt              # 额外 feed（可选，每行：名称 URL [分支]）
-configs/common.config         # 所有机型共用的基础包
-configs/plugins-common.config # common 插件层
-configs/plugins-all.config    # all 插件层
-configs/overrides/            # 可选的机型专属配置（<profile>.config）
-scripts/prepare-config.sh     # 生成 .config、应用 patches/ 与 files/
-scripts/defconfig.sh          # 执行一次 defconfig 并校验机型
-scripts/cache-stamps.sh       # 缓存恢复后的 stamp 处理与工具链指纹
-scripts/local-build.sh        # 本地一键编译
-diy-part1.sh / diy-part2.sh   # 编译前 / 配置后钩子
-custom/                       # 本地扩展钩子（不改动工作流）
-files/                        # 覆盖到上游源码 files/ 的自定义文件
-patches/                      # 按上游相对路径放置的补丁
+.github/workflows/build.yml           # 云编译工作流（手动触发 + 每周日定时）
+.github/workflows/cache-clean.yml     # 缓存清理（每周一 rollover；手动 prefix/all/runs）
+.github/workflows/cache-keepalive.yml # 缓存保活（每 3 天恢复一次最新缓存，刷新访问时间）
+config/devices.json                   # 机型清单：target/subtarget/profile（单一事实来源）
+config/upstream.env                   # 默认上游仓库与分支
+config/feeds.txt                      # 额外 feed（可选，每行：名称 URL [分支]）
+configs/common.config                 # 所有机型共用的基础包
+configs/plugins-common.config         # common 插件层
+configs/plugins-all.config            # all 插件层
+configs/overrides/                    # 可选的机型专属配置（<profile>.config）
+scripts/prepare-config.sh             # 生成 .config、应用 patches/ 与 files/
+scripts/defconfig.sh                  # 执行一次 defconfig 并校验机型
+scripts/cache-stamps.sh               # 缓存恢复后的 stamp 处理与工具链指纹
+scripts/cache-roll.jq                 # 缓存 rollover 分组规则（每个缓存族留最新一代）
+scripts/local-build.sh                # 本地一键编译
+diy-part1.sh / diy-part2.sh           # 编译前 / 配置后钩子
+custom/                               # 本地扩展钩子（不改动工作流）
+files/                                # 覆盖到上游源码 files/ 的自定义文件
+patches/                              # 按上游相对路径放置的补丁
 ```
 
 ## 使用
@@ -95,6 +98,10 @@ patches/                      # 按上游相对路径放置的补丁
 工作流缓存 `staging_dir/host*` + `staging_dir/tool*`（工具链）、`.ccache`、`dl`（下载包）。
 工具链是否重编由 `scripts/cache-stamps.sh` 写入的源码指纹决定，而不是单纯看 commit 是否命中；
 上游真改了工具链构建输入才重编。GitHub Actions 缓存 7 天无访问会回收，定期跑一次定时任务即可保活。
+
+- `cache-keepalive.yml`：每 3 天（UTC 00:00）枚举 `ponwrt-*` 缓存，按缓存族取最新一代真实恢复一次刷新 `lastAccessedAt`；支持手动 `dry_run=true` 只列不恢复。
+- `cache-clean.yml`：每周一 04:20 UTC 执行 `rollover`（每个缓存族只留最新一代，规则见 `scripts/cache-roll.jq`）；手动可选 `prefix` / `all` / `runs`（`runs` 清理构建历史，支持 `keep_runs`、`cancel_running`）。
+- 缓存族命名：`ponwrt-tc-<source>-<ref>-<commit>`、`ponwrt-cc-<source>-<ref>.<run>.<attempt>`、`ponwrt-<source>-dl-<ref>-<YYWW>`。
 
 ## 本地编译
 
