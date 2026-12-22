@@ -74,7 +74,7 @@ patches/                              # 按上游相对路径放置的补丁
 | 项目 | 实现 |
 |------|------|
 | 默认主题 | [MaoFan（猫点饭）](https://github.com/huladabang/luci-theme-maofan) 主题 + 家庭网络仪表盘四件套（`luci-theme-maofan` / `luci-app-maofan` / `maofan-data` / `maofan-stun`），由 `diy-part1.sh` 注入 luci/packages feed，`diy-part2.sh` 写 uci-defaults 设为默认并做失效回退 |
-| 默认语言 | 简体中文 `zh_cn`（`CONFIG_LUCI_LANG_zh_Hans=y` + `98-luci-lang-cn`），翻译包装好后自动切换，不覆盖手选 |
+| 默认语言 | 简体中文 `zh_cn`（`CONFIG_LUCI_LANG_zh_Hans=y` + `99-zz-luci-lang-cn`），翻译包装好后自动切换，不覆盖手选 |
 | 默认应用 | ttyd 网页终端、samba4 文件共享（均在 `configs/common.config` 始终层） |
 | CPU 温度 | MaoFan 仪表盘自带 CPU / Wi-Fi 温度健康条，读内核 thermal zone（wen 上游已带 `zx279132_thermal.c`）；无需 rtl9617c 专用挂件包 |
 | 时区 / 主机名 | `Asia/Shanghai` / `CST-8`，主机名 `PonWrt-<机型>` |

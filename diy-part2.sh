@@ -2,8 +2,12 @@
 # ================================================================
 # diy-part2.sh —— 配置生成后的默认设置（.config 已写入、defconfig 之前）
 #   1) 主机名 PonWrt-<机型> / 时区 CST-8 / Asia/Shanghai（99-ponwrt-defaults）
-#   2) LuCI 默认语言 zh_cn（98-luci-lang-cn）
-#   3) 默认主题 MaoFan + 失效主题回退（97-luci-theme-maofan）
+#   2) LuCI 默认语言 zh_cn（99-zz-luci-lang-cn）
+#   3) 默认主题 MaoFan + 失效主题回退（99-zz-luci-theme-maofan）
+#
+# 【执行顺序约定】uci-defaults 按文件名字典序执行。上游 99-default-settings
+# 首次开机会把 mediaurlbase 设为 Bootstrap、lang 设为 auto，因此这里的两份
+# 脚本用 99-zz- 前缀排在 99-default-settings 之后，确保覆盖回 MaoFan + zh_cn。
 # 如需自定义，在 custom/diy-part2.local.sh 中写。
 # ================================================================
 set -euo pipefail
@@ -17,6 +21,11 @@ PROFILE="${PROFILE:-ponwrt}"
 HOST=$(printf '%s' "$PROFILE" | sed 's/^zte_//' | tr '[:upper:]' '[:lower:]' | tr '_' '-')
 
 mkdir -p "$SRC/files/etc/uci-defaults"
+
+# 清理旧命名脚本，避免缓存里残留导致重复/乱序执行
+rm -f "$SRC/files/etc/uci-defaults/97-luci-theme-carbon" \
+      "$SRC/files/etc/uci-defaults/97-luci-theme-maofan" \
+      "$SRC/files/etc/uci-defaults/98-luci-lang-cn"
 
 # ---- 1. 主机名 / 时区 / 首页 ----
 DEF="$SRC/files/etc/uci-defaults/99-ponwrt-defaults"
@@ -40,10 +49,11 @@ EOF
 chmod +x "$DEF"
 echo "✅ 默认设置: hostname=PonWrt-${HOST}, timezone=CST-8, homepage=/cgi-bin/luci"
 
-# ---- 2. LuCI 默认语言 zh_cn ----
+# ---- 2. LuCI 默认语言 zh_cn（排在 99-default-settings 之后）----
 # 翻译包装好后只在语言下拉框注册 zh_cn，不会自动切换；仅在未设置或 auto 时写入，
-# 不覆盖用户手选的语言。
-LANG_DEF="$SRC/files/etc/uci-defaults/98-luci-lang-cn"
+# 不覆盖用户手选的语言。上游 99-default-settings 会把 lang 设成 auto，故用
+# 99-zz- 前缀在其后执行，把 auto 改回 zh_cn。
+LANG_DEF="$SRC/files/etc/uci-defaults/99-zz-luci-lang-cn"
 cat > "$LANG_DEF" <<'EOF'
 #!/bin/sh
 lang="$(uci -q get luci.main.lang)"
@@ -58,12 +68,13 @@ EOF
 chmod +x "$LANG_DEF"
 echo "✅ 默认语言 -> zh_cn"
 
-# ---- 3. 默认主题 MaoFan（含升级后失效主题回退）----
+# ---- 3. 默认主题 MaoFan（含升级后失效主题回退，排在 99-default-settings 之后）----
 # 主题包自带的 30-luci-theme-maofan 只注册 luci.themes.Maofan，不切换默认；
 # 这里处理全新安装与保留配置升级：当前主题为空 / bootstrap / 已卸载时，
 # 把 mediaurlbase 指回 MaoFan（/luci-static/maofan）。
-THEME_DEF="$SRC/files/etc/uci-defaults/97-luci-theme-maofan"
-rm -f "$SRC/files/etc/uci-defaults/97-luci-theme-carbon"   # 清理旧 Carbon 回退脚本
+# 上游 99-default-settings 首次开机把 mediaurlbase 设为 Bootstrap，本脚本用
+# 99-zz- 前缀随后执行，命中 '/luci-static/bootstrap' 分支改回 MaoFan。
+THEME_DEF="$SRC/files/etc/uci-defaults/99-zz-luci-theme-maofan"
 cat > "$THEME_DEF" <<'EOF'
 #!/bin/sh
 changed=0
