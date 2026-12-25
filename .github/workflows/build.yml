@@ -1,4 +1,4 @@
-name: Build PonWrt (ZX279131/132/133)
+name: Build immortalWrt (ZX279131/132/133)
 
 # 云编译仓库：只保存配置、补丁与工作流；上游源码在编译时从云端拉取。
 # 上游地址/分支支持三种改法（优先级从高到低）：
@@ -210,7 +210,7 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 10
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     steps:
       - name: Checkout
