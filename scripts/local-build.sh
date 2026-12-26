@@ -22,7 +22,7 @@ cd "$ROOT/openwrt"
 
 cd "$ROOT"
 BUILD_DIR="$ROOT/openwrt" bash scripts/prepare-config.sh "$PROFILE" "$MODE"
-BUILD_DIR="$ROOT/openwrt" PROFILE="$PROFILE" bash diy-part1.sh
+BUILD_DIR="$ROOT/openwrt" PROFILE="$PROFILE" DIY_PLUGINS="$MODE" bash diy-part1.sh
 BUILD_DIR="$ROOT/openwrt" PROFILE="$PROFILE" bash diy-part2.sh
 
 ROW=$(jq -c --arg p "$PROFILE" '.[] | select(.profile == $p)' config/devices.json)

@@ -87,7 +87,7 @@ on:
         default: false
         type: boolean
       plugins:
-        description: "插件档位：none=基础 / common=常用 / all=全部"
+        description: "插件档位：none=基础+XxStyle+ZMesh / common=+upnp/kms/samba/ttyd/wol/lumen/lucky / all=全部插件"
         required: false
         default: none
         type: choice
@@ -375,6 +375,9 @@ jobs:
           ./scripts/feeds install -a
 
       - name: Optional plugin hook (diy-part1.sh)
+        env:
+          DIY_PLUGINS: ${{ inputs.plugins || 'none' }}
+          BUILD_DIR: ${{ env.CACHE_ROOT }}
         run: bash "$GITHUB_WORKSPACE/diy-part1.sh"
 
       - name: Load configuration

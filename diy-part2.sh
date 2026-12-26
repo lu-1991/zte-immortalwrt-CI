@@ -3,11 +3,11 @@
 # diy-part2.sh —— 配置生成后的默认设置（.config 已写入、defconfig 之前）
 #   1) 主机名 PonWrt-<机型> / 时区 CST-8 / Asia/Shanghai（99-ponwrt-defaults）
 #   2) LuCI 默认语言 zh_cn（99-zz-luci-lang-cn）
-#   3) 默认主题 MaoFan + 失效主题回退（99-zz-luci-theme-maofan）
+#   3) 默认主题 XxStyle + 失效主题回退（99-zz-luci-theme-xxstyle）
 #
 # 【执行顺序约定】uci-defaults 按文件名字典序执行。上游 99-default-settings
 # 首次开机会把 mediaurlbase 设为 Bootstrap、lang 设为 auto，因此这里的两份
-# 脚本用 99-zz- 前缀排在 99-default-settings 之后，确保覆盖回 MaoFan + zh_cn。
+# 脚本用 99-zz- 前缀排在 99-default-settings 之后，确保覆盖回 XxStyle + zh_cn。
 # 如需自定义，在 custom/diy-part2.local.sh 中写。
 # ================================================================
 set -euo pipefail
@@ -25,7 +25,9 @@ mkdir -p "$SRC/files/etc/uci-defaults"
 # 清理旧命名脚本，避免缓存里残留导致重复/乱序执行
 rm -f "$SRC/files/etc/uci-defaults/97-luci-theme-carbon" \
       "$SRC/files/etc/uci-defaults/97-luci-theme-maofan" \
-      "$SRC/files/etc/uci-defaults/98-luci-lang-cn"
+      "$SRC/files/etc/uci-defaults/97-luci-theme-default" \
+      "$SRC/files/etc/uci-defaults/98-luci-lang-cn" \
+      "$SRC/files/etc/uci-defaults/99-zz-luci-theme-maofan"
 
 # ---- 1. 主机名 / 时区 / 首页 ----
 DEF="$SRC/files/etc/uci-defaults/99-ponwrt-defaults"
@@ -68,13 +70,14 @@ EOF
 chmod +x "$LANG_DEF"
 echo "✅ 默认语言 -> zh_cn"
 
-# ---- 3. 默认主题 MaoFan（含升级后失效主题回退，排在 99-default-settings 之后）----
-# 主题包自带的 30-luci-theme-maofan 只注册 luci.themes.Maofan，不切换默认；
+# ---- 3. 默认主题 XxStyle（含升级后失效主题回退，排在 99-default-settings 之后）----
 # 这里处理全新安装与保留配置升级：当前主题为空 / bootstrap / 已卸载时，
-# 把 mediaurlbase 指回 MaoFan（/luci-static/maofan）。
+# 把 mediaurlbase 指回 XxStyle（/luci-static/xxstyle）。
 # 上游 99-default-settings 首次开机把 mediaurlbase 设为 Bootstrap，本脚本用
-# 99-zz- 前缀随后执行，命中 '/luci-static/bootstrap' 分支改回 MaoFan。
-THEME_DEF="$SRC/files/etc/uci-defaults/99-zz-luci-theme-maofan"
+# 99-zz- 前缀随后执行，命中 '/luci-static/bootstrap' 分支改回 XxStyle。
+DEF_THEME_NAME='XxStyle'
+DEF_THEME_BASE='/luci-static/xxstyle'
+THEME_DEF="$SRC/files/etc/uci-defaults/99-zz-luci-theme-xxstyle"
 cat > "$THEME_DEF" <<'EOF'
 #!/bin/sh
 changed=0
@@ -105,15 +108,16 @@ for name in $(uci -q show luci.themes 2>/dev/null | sed -n 's/^luci\.themes\.\([
 done
 
 if [ "$need_default" = 1 ]; then
-  uci -q set luci.themes.Maofan='/luci-static/maofan'
-  uci -q set luci.main.mediaurlbase='/luci-static/maofan'
+  uci -q set luci.themes.__DEF_THEME_NAME__=__DEF_THEME_BASE__
+  uci -q set luci.main.mediaurlbase=__DEF_THEME_BASE__
   changed=1
 fi
 [ "$changed" = 1 ] && uci -q commit luci
 exit 0
 EOF
+sed -i "s|__DEF_THEME_NAME__|${DEF_THEME_NAME}|g; s|__DEF_THEME_BASE__|${DEF_THEME_BASE}|g" "$THEME_DEF"
 chmod +x "$THEME_DEF"
-echo "✅ 默认主题 -> MaoFan (/luci-static/maofan)，含失效主题回退"
+echo "✅ 默认主题 -> ${DEF_THEME_NAME} (${DEF_THEME_BASE})，含失效主题回退"
 
 if [ -f "$ROOT/custom/diy-part2.local.sh" ]; then
   echo "运行 custom/diy-part2.local.sh"

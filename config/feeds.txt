@@ -1,4 +1,5 @@
 # 额外 feeds，每行：名称 URL [分支]
 # 会在上游自带 feeds.conf.default 之后追加，然后 feeds update -a / install -a
-# 示例：
-# passwall2 https://github.com/Openwrt-Passwall/openwrt-passwall2.git main
+# PassWall2 及其核心（xray-core / sing-box / geoview 等）由独立 feed 提供
+passwall_packages https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git main
+passwall2 https://github.com/Openwrt-Passwall/openwrt-passwall2.git main

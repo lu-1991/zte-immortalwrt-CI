@@ -4,7 +4,7 @@
 本仓库只保存编译配置、补丁和 GitHub Actions 工作流；**编译时从云端拉取上游源码**，不把上游源码树搬进来。
 
 默认上游：[czghzh/immortalwrt-wen](https://github.com/czghzh/immortalwrt-wen)（分支 `master`，Linux 6.18 / apk）。
-云编译结构参考：[lu-1991/rtl9617c-openwrt-CI](https://github.com/lu-1991/rtl9617c-openwrt-CI)。
+云编译结构参考：[lu-1991/rtl9617c-openwrt-CI](https://github.com/lu-1991/rtl9617c-openwrt-CI)；配置与插件分层对齐 [lu-1991/Taurus-openwrt-CI](https://github.com/lu-1991/Taurus-openwrt-CI)（仅迁移跨平台通用部分，不含 RTL9617C 专用包）。
 
 ## 支持机型
 
@@ -73,15 +73,24 @@ patches/                              # 按上游相对路径放置的补丁
 
 | 项目 | 实现 |
 |------|------|
-| 默认主题 | [MaoFan（猫点饭）](https://github.com/huladabang/luci-theme-maofan) 主题 + 家庭网络仪表盘四件套（`luci-theme-maofan` / `luci-app-maofan` / `maofan-data` / `maofan-stun`），由 `diy-part1.sh` 注入 luci/packages feed，`diy-part2.sh` 写 uci-defaults 设为默认并做失效回退 |
+| 默认主题 | [XxStyle](https://github.com/xxosdev/luci-theme-xxstyle) 主题 + 家庭网络仪表盘四件套（`luci-theme-xxstyle` / `luci-app-xxstyle` / `xxstyle-data` / `xxstyle-stun`），由 `diy-part1.sh` 注入 luci feed，`diy-part2.sh` 写 uci-defaults 设为默认并做失效回退 |
 | 默认语言 | 简体中文 `zh_cn`（`CONFIG_LUCI_LANG_zh_Hans=y` + `99-zz-luci-lang-cn`），翻译包装好后自动切换，不覆盖手选 |
-| 默认应用 | ttyd 网页终端、samba4 文件共享（均在 `configs/common.config` 始终层） |
-| CPU 温度 | MaoFan 仪表盘自带 CPU / Wi-Fi 温度健康条，读内核 thermal zone（wen 上游已带 `zx279132_thermal.c`）；无需 rtl9617c 专用挂件包 |
+| 默认应用 | ttyd 网页终端、samba4 文件共享（均在 **common 档** `configs/plugins-common.config`）；`none` 档不带 |
+| ZMesh 套件 | `xxosdev/zmesh`（`luci-app-zmesh` + `zmeshd` / `zmeshd-ir` / `zmesh-ctl`）+ `xxosdev/zmesh-agent`，始终编译；`CONFIG_ZMESH_BUILD_FULL=y` + `CONFIG_ZMESH_ENABLE_DLOPEN=y`，agent 仅启用 ZWRT 模块 |
+| CPU 温度 | XxStyle 仪表盘自带 CPU / Wi-Fi 温度健康条，读内核 thermal zone（wen 上游已带 `zx279132_thermal.c`） |
 | 时区 / 主机名 | `Asia/Shanghai` / `CST-8`，主机名 `PonWrt-<机型>` |
 
-档位差异：`lumen`（文件夹同步）放在 **common 档**（`configs/plugins-common.config`），其源码同样由 `diy-part1.sh` 注入 luci feed；`none` 档不带 lumen。ttyd 附带 libwebsockets 5.1 启动退出的修复补丁（`scripts/ttyd/`），仅在 feed 中 ttyd 版本精确为 1.7.7-r1 时应用。
+档位差异（对齐 Taurus-openwrt-CI）：
 
-> 主题与 lumen 必须进 luci feed 并建 `package/feeds/luci/<pkg>` 符号链接才会被 apk 索引收录——放 `package/custom/` 会编译但不进固件。
+| 档位 | 追加内容 |
+|------|----------|
+| `none`（默认） | 始终层：基础包 + XxStyle 四件套 + ZMesh 套件 + zmesh-agent + 诊断/网络工具 + 隧道协议 + 透明代理内核前提 |
+| `common` | + upnp / kms(vlmcsd) / samba4 / ttyd / wol / lumen / lucky |
+| `all` | + common 层 + passwall2 / nikki / openclash / easytier / ddns-go / pbr / mosdns / smartdns / tailscale / openlist2 / owq-wol / watchdog / taskplan |
+
+PassWall2 核心由 `config/feeds.txt` 添加的 `passwall_packages` / `passwall2` 两个 feed 提供；其余外部插件由 `diy-part1.sh` 按档位拉取（失败只告警、不中断编译）。ttyd 附带 libwebsockets 5.1 启动退出的修复补丁（`scripts/ttyd/`），仅在 feed 中 ttyd 版本精确为 1.7.7-r1 时应用。
+
+> 主题、ZMesh、lumen 与外部插件必须进 luci / packages feed 并建 `package/feeds/<feed>/<pkg>` 符号链接才会被 apk 索引收录——放 `package/custom/` 会编译但不进固件。
 
 ## 加包 / 补丁 / 覆盖文件
 
