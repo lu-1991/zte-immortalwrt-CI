@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ================================================================
 # diy-part2.sh —— 配置生成后的默认设置（.config 已写入、defconfig 之前）
-#   1) 主机名 PonWrt-<机型> / 时区 CST-8 / Asia/Shanghai（99-ponwrt-defaults）
+#   1) 主机名 <机型型号名> / 时区 CST-8 / Asia/Shanghai / 无线 2.4G+5G 分开命名（99-ponwrt-defaults）
 #   2) LuCI 默认语言 zh_cn（99-zz-luci-lang-cn）
 #   3) 默认主题 XxStyle + 失效主题回退（99-zz-luci-theme-xxstyle）
 #
@@ -17,8 +17,19 @@ PROFILE="${PROFILE:-ponwrt}"
 
 [ -d "$SRC" ] || { echo "::error::源码目录不存在: $SRC"; exit 1; }
 
-# 主机名只用安全字符，去掉 zte_ 前缀并把下划线换成连字符
-HOST=$(printf '%s' "$PROFILE" | sed 's/^zte_//' | tr '[:upper:]' '[:lower:]' | tr '_' '-')
+# 按机型 profile 映射规范型号名作主机名（hostname 不允许空格，用连字符）
+case "$PROFILE" in
+  zte_f7610u)     MODEL='F7610U' ;;
+  zte_f7610m0)    MODEL='F7610M0' ;;
+  zte_g7615-cmcc) MODEL='G7615-CMCC' ;;
+  zte_g7615-ct)   MODEL='G7615-CT' ;;
+  zte_hx5-fm1pro) MODEL='HX5-FM1Pro' ;;
+  zte_g7611v2)    MODEL='G7611V2' ;;
+  zte_g7615av5)   MODEL='G7615AV5' ;;
+  *)              MODEL=$(printf '%s' "$PROFILE" | sed 's/^zte_//' | tr '[:lower:]' '[:upper:]' | tr '_' '-') ;;
+esac
+SSID_2G="${MODEL}_2.4g"
+SSID_5G="${MODEL}_5G"
 
 mkdir -p "$SRC/files/etc/uci-defaults"
 
@@ -29,14 +40,17 @@ rm -f "$SRC/files/etc/uci-defaults/97-luci-theme-carbon" \
       "$SRC/files/etc/uci-defaults/98-luci-lang-cn" \
       "$SRC/files/etc/uci-defaults/99-zz-luci-theme-maofan"
 
-# ---- 1. 主机名 / 时区 / 首页 ----
+# ---- 1. 主机名 / 时区 / 首页 / 无线名称 ----
+# 无线 SSID 由 zmesh 接管：zmeshd 启动时调用 sync-local-wifi，把 zmesh.global 同步到
+# /etc/config/wireless，因此这里改 zmesh.global 而非直接改 wireless，否则会被覆盖。
+# 仅在仍为默认值（ZMesh / PonWrt-*）时写入，不覆盖用户已自定义的 WiFi 名。
 DEF="$SRC/files/etc/uci-defaults/99-ponwrt-defaults"
 cat > "$DEF" <<EOF
 #!/bin/sh
 [ -f /etc/config/system ] && {
   cur="\$(uci -q get system.@system[0].hostname)"
   case "\$cur" in
-    ''|OpenWrt|ImmortalWrt) uci -q set system.@system[0].hostname='PonWrt-${HOST}' ;;
+    ''|OpenWrt|ImmortalWrt|PonWrt-*) uci -q set system.@system[0].hostname='${MODEL}' ;;
   esac
   uci -q set system.@system[0].timezone='CST-8'
   uci -q set system.@system[0].zonename='Asia/Shanghai'
@@ -46,10 +60,21 @@ cat > "$DEF" <<EOF
   uci -q set uhttpd.main.homepage='/cgi-bin/luci'
   uci -q commit uhttpd
 }
+[ -f /etc/config/zmesh ] && {
+  zssid="\$(uci -q get zmesh.global.ssid)"
+  case "\$zssid" in
+    ''|ZMesh|PonWrt-2.4G|PonWrt-5G)
+      uci -q set zmesh.global.ssid='${SSID_2G}'
+      uci -q set zmesh.global.smart_connect='0'
+      uci -q set zmesh.global.ssid_5g='${SSID_5G}'
+      uci -q commit zmesh
+      ;;
+  esac
+}
 exit 0
 EOF
 chmod +x "$DEF"
-echo "✅ 默认设置: hostname=PonWrt-${HOST}, timezone=CST-8, homepage=/cgi-bin/luci"
+echo "✅ 默认设置: hostname=${MODEL}, timezone=CST-8, wifi=${SSID_2G} / ${SSID_5G} (smart_connect=0)"
 
 # ---- 2. LuCI 默认语言 zh_cn（排在 99-default-settings 之后）----
 # 翻译包装好后只在语言下拉框注册 zh_cn，不会自动切换；仅在未设置或 auto 时写入，

@@ -78,7 +78,8 @@ patches/                              # 按上游相对路径放置的补丁
 | 默认应用 | ttyd 网页终端、samba4 文件共享（均在 **common 档** `configs/plugins-common.config`）；`none` 档不带 |
 | ZMesh 套件 | `xxosdev/zmesh`（`luci-app-zmesh` + `zmeshd` / `zmeshd-ir` / `zmesh-ctl`）+ `xxosdev/zmesh-agent`，始终编译；`CONFIG_ZMESH_BUILD_FULL=y` + `CONFIG_ZMESH_ENABLE_DLOPEN=y`，agent 仅启用 ZWRT 模块 |
 | CPU 温度 | XxStyle 仪表盘自带 CPU / Wi-Fi 温度健康条，读内核 thermal zone（wen 上游已带 `zx279132_thermal.c`） |
-| 时区 / 主机名 | `Asia/Shanghai` / `CST-8`，主机名 `PonWrt-<机型>` |
+| 时区 / 主机名 | `Asia/Shanghai` / `CST-8`，主机名按机型设为规范型号名（`F7610U` / `F7610M0` / `G7615-CMCC` / `G7615-CT` / `HX5-FM1Pro` / `G7611V2` / `G7615AV5`），由 `99-ponwrt-defaults` 写入 |
+| 默认无线名称 | 双频分开（`zmesh.global.smart_connect=0`）：2.4G = `<主机名>_2.4g`、5G = `<主机名>_5G`，如 `G7615AV5_2.4g` / `G7615AV5_5G`；通过 `99-ponwrt-defaults` 改 `zmesh.global` 生效（`zmeshd` 的 `sync-local-wifi` 会同步到 `/etc/config/wireless`），仅在默认 SSID 时写入、不覆盖用户自定义 |
 
 档位差异（对齐 Taurus-openwrt-CI）：
 
